@@ -430,6 +430,10 @@ async def gulabo_group_reply(chat_id: int, speaker: str, user_text: str, user_id
                 {"role": row["role"], "content": f"{row['speaker']}: {row['content']}" if row["role"] == "user" else row["content"]}
                 for row in persisted
             ] if persisted else list(history)[-12:]
+            latest_content = f"{speaker}: {user_text[:1500]}"
+            if not context_snapshot or context_snapshot[-1].get("content") != latest_content:
+                context_snapshot.append({"role": "user", "content": latest_content})
+            context_snapshot = context_snapshot[-18:]
             recent = list(AI_RECENT_ANSWERS[chat_id])
 
         style = random.choice([
