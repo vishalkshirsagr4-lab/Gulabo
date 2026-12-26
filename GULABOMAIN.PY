@@ -4951,6 +4951,23 @@ async def cmd_unban(_, msg: Message):
         await moderation_failure(msg, exc)
 
 # ─── ANTI-ABUSE + FILTERS (group messages) ────────────────────────
+ADULT_MEDIA_MARKERS = (
+    "nsfw", "18+", "18plus", "adult", "xxx", "porn", "hentai",
+    "explicit", "nude", "nudes", "sex", "lewd",
+)
+
+def has_explicit_adult_media_marker(msg: Message) -> bool:
+    """Best-effort metadata/caption filter; Telegram does not expose visual NSFW labels."""
+    parts = [msg.caption or "", msg.text or ""]
+    for media in (msg.sticker, msg.animation, msg.document, msg.video):
+        if media:
+            parts.extend([
+                str(getattr(media, "set_name", "") or ""),
+                str(getattr(media, "file_name", "") or ""),
+            ])
+    metadata = " ".join(parts).casefold()
+    return any(re.search(r"(?<![a-z0-9])" + re.escape(term) + r"(?![a-z0-9])", metadata) for term in ADULT_MEDIA_MARKERS)
+
 GAALI = [
     "fuck","shit","bitch","bastard","asshole","chutiya","madarchod",
     "bhenchod","gaandu","randi","haramzada","kamina","saala","kutte",
@@ -5136,9 +5153,40 @@ async def group_msg(_, msg: Message):
                         filter_matched = True
                         break
 
+        # Remove clearly labelled adult media for regular members. Admins and owner are exempt.
+        if not is_owner(msg.from_user.id) and not await is_admin(chat_id, msg.from_user.id):
+            if has_explicit_adult_media_marker(msg):
+                deleted = False
+                try:
+                    await msg.delete()
+                    deleted = True
+                except Exception as exc:
+                    logger.warning("Adult-media deletion failed in %s: %s", chat_id, exc)
+                if deleted:
+                    try:
+                        warns, banned, _ = await apply_warning(
+                            chat_id, msg.from_user.id,
+                            reason="Adult-labelled media", source="adult_media",
+                        )
+                        if banned:
+                            await app.send_message(chat_id, f"🚫 {mention(msg.from_user)} reached the warning limit after posting adult-labelled media.")
+                        else:
+                            await app.send_message(
+                                chat_id,
+                                f"⚠️ {mention(msg.from_user)} adult/18+ media isn't allowed here. Message deleted. Warning {warns}/{(await group_settings(chat_id))['warning_limit']}.",
+                            )
+                    except Exception:
+                        logger.exception("Adult-media warning failed in %s", chat_id)
+                else:
+                    try:
+                        await msg.reply("⚠️ Please don't post adult-labelled media here. I couldn't delete it; check Gulabo's Delete Messages permission.")
+                    except Exception:
+                        pass
+                return
+
         # Run the custom + built-in abuse filter only for messages that actually contain text.
         grp = await group_settings(chat_id)
-        if text_lo and grp["abuse_enabled"] and not msg.from_user.is_bot and not await is_admin(chat_id, msg.from_user.id):
+        if text_lo and grp["abuse_enabled"] and not msg.from_user.is_bot and not is_owner(msg.from_user.id) and not await is_admin(chat_id, msg.from_user.id):
             custom = await group_words(chat_id)
             pattern = abuse_regex(chat_id, GAALI + custom)
             matched = bool(pattern and pattern.search(text_lo))
