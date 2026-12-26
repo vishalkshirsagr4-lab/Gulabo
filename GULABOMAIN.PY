@@ -3650,7 +3650,7 @@ async def cmd_groupchat(_, msg: Message):
         state = "ON" if settings["group_ai_enabled"] else "OFF"
         chance = round(float(settings["group_ai_chance"]) * 100)
         return await msg.reply(
-            f"Group chat is {state}. Direct mentions/replies get an immediate response; unsolicited replies are selective, require about 40–50 group messages between replies, and use the current {chance}% chance on unique substantive messages. Use `/groupchat on|off`."
+            f"Group chat is {state}. Direct mentions/replies get an immediate response; unsolicited replies are selective, require about 8–14 group messages between replies, and use the current {chance}% chance on unique substantive messages. Use `/groupchat on|off`."
         )
     async with aiosqlite.connect(DB_PATH) as db:
         await db.execute(
