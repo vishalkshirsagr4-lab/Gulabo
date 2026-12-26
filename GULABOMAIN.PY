@@ -1010,6 +1010,22 @@ def owner_user_tools_keyboard() -> InlineKeyboardMarkup:
         [InlineKeyboardButton(ff("Back to admin panel"), callback_data="owner:home")],
     ])
 
+# Validate credentials before constructing the Pyrogram client so missing
+# environment variables produce a clear startup error instead of a library traceback.
+_MISSING_CONFIG = [
+    name for name, value in (
+        ("API_ID", API_ID),
+        ("API_HASH", API_HASH),
+        ("BOT_TOKEN", BOT_TOKEN),
+        ("POLLINATIONS_API_KEY", POLLINATIONS_API_KEY),
+    ) if not value
+]
+if _MISSING_CONFIG:
+    raise SystemExit(
+        "Missing required configuration: " + ", ".join(_MISSING_CONFIG)
+        + ". Set these values in the environment or the host secret store."
+    )
+
 # ─── PYROGRAM CLIENT ─────────────────────────────────────────────
 # Keep Pyrogram's session database beside the bot's persistent SQLite database.
 app = Client(
