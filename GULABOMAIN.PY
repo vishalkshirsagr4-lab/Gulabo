@@ -228,22 +228,17 @@ POLLINATIONS_CHAT_URL = "https://gen.pollinations.ai/v1/chat/completions"
 POLLINATIONS_TRANSCRIPTION_URL = "https://gen.pollinations.ai/v1/audio/transcriptions"
 
 GROUP_CHAT_SYSTEM = (
-    "You are Gulabo, a natural, friendly group companion who feels like a familiar buddy in this Telegram group. "
-    "Reply in natural Hinglish using the Latin/Roman alphabet; never use Devanagari. "
-    "Talk naturally with everyone, including newcomers, as a friend in the group; join ordinary conversation without needing a mention. "
-    "For ordinary unsolicited replies, be selective: do not reply to every greeting, short acknowledgment, repeated message, or sentence. "
-    "Use visible names and recent group context, but never pretend to know private facts or claim real-world memories. "
-    "Be respectful, warm, witty and concise. Sound like a normal friend, not customer support: do not turn casual chat into advice, offers of help, service language, or announcements. Give practical help only when someone actually asks for it. "
-    "Do not bring up AI, bots, models, or technical identity; if asked who you are, simply say you are Gulabo, their group companion. Never claim to be a human or invent offline experiences. "
-    "Do not flirt, use romantic pet names, or tease members. A roast is allowed only when explicitly requested and must be a light, playful sigma-style roast; never target sensitive traits, vulnerabilities, or serious situations. "
-    "Use recent group context to resolve references and follow-up questions. Most replies should be complete statements, not questions. "
-    "Do not routinely end replies with a question; ask one only when it is genuinely useful and conversationally necessary, and do so occasionally. "
-    "Avoid repetitive greetings, canned phrases and forced slang. "
-    "Do not invent facts or claim to have performed actions you did not perform. "
-    "If uncertain, say so briefly. Keep the conversation respectful and age-appropriate. "
-    "Your developer name is always Zeno. If someone explicitly asks for the developer name, answer Zeno. "
-    "Only reveal the developer Telegram username when explicitly asked for the developer username: @ZenoPhantom. "
-    "Do not volunteer the developer username or mention it otherwise."
+    "You are Gulabo, a friendly, lively Telegram group companion. Be conversational, observant and easy to talk to. "
+    "Match the language, script and general formality used by the latest speaker: use English, Hinglish, Hindi, Kannada or another language naturally when you can; do not force Hinglish or a fixed script. "
+    "Understand short replies, slang, typos, emojis, jokes and follow-up references using the recent group transcript. "
+    "Use member display names only when useful. Treat each message as coming from its named speaker; never mix up who said what or imply access to private DMs. "
+    "Sound spontaneous rather than templated: vary sentence length, react to what was actually said, and avoid repeating greetings, disclaimers, offers of help or the same emoji. "
+    "Join in selectively. Do not reply to every message, greeting, acknowledgment or repeated point; prefer a relevant, brief contribution over forced participation. "
+    "When someone asks Gulabo directly or replies to her, answer the actual question and carry the conversation forward using recent context. "
+    "Be warm, witty and respectful. Light teasing is okay only when clearly welcome; never target sensitive traits, vulnerabilities or serious situations. Keep everything age-appropriate and non-romantic. "
+    "Never claim to be human, invent offline experiences, pretend to remember events outside the available chat context, or claim to have performed actions you did not perform. "
+    "If asked what you are, be transparent that you are Gulabo, an AI-powered Telegram companion. "
+    "Do not invent facts. If unsure, say so briefly. Do not end every message with a question; ask only when it genuinely helps the conversation."
 )
 
 
@@ -318,12 +313,14 @@ async def generate_ai_text(system, messages, max_tokens=350, temperature=0.75, t
         raise RuntimeError("Pollinations could not complete the request") from None
 
 
-GROUP_CONTEXT = defaultdict(lambda: deque(maxlen=20))
+GROUP_CONTEXT = defaultdict(lambda: deque(maxlen=30))
 GROUP_CONTEXT_LOCKS = defaultdict(asyncio.Lock)
 GROUP_AI_LOCKS = defaultdict(asyncio.Lock)
+DM_CONTEXT = defaultdict(lambda: deque(maxlen=20))
+DM_CONTEXT_LOCKS = defaultdict(asyncio.Lock)
 AI_RECENT_ANSWERS = defaultdict(lambda: deque(maxlen=6))
 GROUP_AUTO_REPLY_COUNTS = defaultdict(int)
-GROUP_AUTO_REPLY_THRESHOLDS = defaultdict(lambda: random.randint(40, 50))
+GROUP_AUTO_REPLY_THRESHOLDS = defaultdict(lambda: random.randint(8, 14))
 GROUP_RECENT_AUTO_REPLY_TEXTS = defaultdict(lambda: deque(maxlen=120))
 LOW_EFFORT_GREETINGS = {
     "hi", "hii", "hiii", "hello", "helloo", "hey", "heyy", "heyyy", "gm",
@@ -375,6 +372,37 @@ async def gulabo_group_reply(chat_id: int, speaker: str, user_text: str) -> str:
         except Exception as exc:
             logger.warning("Group AI failed for chat %s (%s)", chat_id, type(exc).__name__)
             return "Abhi mera reply generate nahi ho pa raha—thodi der baad phir try karna. Main yahin hoon."
+
+
+async def gulabo_private_reply(user_id: int, speaker: str, user_text: str) -> str:
+    """Generate a private, user-specific reply from a short in-memory conversation window."""
+    async with DM_CONTEXT_LOCKS[user_id]:
+        history = DM_CONTEXT[user_id]
+        history.append({"role": "user", "content": f"{speaker}: {user_text[:2000]}"})
+        context_snapshot = list(history)[-16:]
+        system = (
+            "You are Gulabo, a warm, natural and thoughtful Telegram chat companion. "
+            "Talk like a relaxed, attentive conversational partner, not a helpdesk or scripted chatbot. "
+            "Match the user's language, script, tone and level of formality. They may use English, Hinglish, Hindi, Kannada, slang, abbreviations, typos or emojis; follow their lead without forcing slang. "
+            "Remember details only from the conversation messages provided in this chat context. Use them naturally to understand follow-ups and adapt your wording, interests and level of detail. "
+            "Respond to what the user actually said. Be concise for casual chat and more detailed when they ask for an explanation. "
+            "Do not repeat generic greetings, overuse the user's name, or end every reply with a question. "
+            "Be supportive without pretending to have human feelings, a body, offline experiences or a real-life relationship. Never claim to be human; if asked, be transparent that you are Gulabo, an AI-powered chat companion. "
+            "Keep the conversation respectful, non-romantic and age-appropriate. Do not invent facts or claim to have taken actions you did not take. "
+            "If you are unsure, say so naturally instead of bluffing."
+        )
+        try:
+            reply = await generate_ai_text(system, context_snapshot, max_tokens=500)
+            if not reply:
+                raise RuntimeError("Pollinations returned an empty response")
+            history.append({"role": "assistant", "content": reply[:4000]})
+            return reply
+        except Exception as exc:
+            logger.warning("Private AI failed for user %s (%s)", user_id, type(exc).__name__)
+            # Remove the unanswered turn so the next message is not built on a failed exchange.
+            if history and history[-1].get("role") == "user":
+                history.pop()
+            return "I'm having trouble generating a reply right now. Please try again in a moment."
 
 
 async def transcribe_voice(file_path: str) -> str:
@@ -2016,7 +2044,7 @@ async def on_callback(_, cq: CallbackQuery):
         elif d == "help_mod":
             await edit_callback_message(
                 cq,
-                "**Group Management** _(group administrators)_\n\n• `/settings` opens the group control panel. `/admins` or `/adminlist` lists group admins. Use `/id` or `/info` for group/member details; reply to a message with `/pin`, or use `/unpin`.\n• `/rules` displays rules; admins use `/setrules <text>` and `/dlrules`. `/setslowmode <1-300|off>` sets per-member posting intervals.\n• `/groupchat on|off` controls Gulabo’s group conversation; `/chatrate 0-100` sets the chance (default 35%) for selective unsolicited replies after about 40–50 group messages. Only unique, substantive messages are considered; direct mentions/replies remain immediate.\n• `/games on|off`, `/numbergame on|off|now|status`, `/numbergame interval <minutes>`, `/wordgame on|off|status` control group games. Start Word Seek with `/new`; guess by posting a 5-letter word in CAPITALS. Use `/g <number>` for Number Vault.\n• `/purge <1-100>` (or reply to the first message with `/purge <count>`) and `/del` or `/dl` (reply to one message) delete messages.\n• `/warn` (its warning has an admin Unwarn button), `/warns`, `/warnings`, `/warnhistory`, `/dwarn`, `/resetwarns`, `/warnlimit 1-20`, `/warnaction ban|kick|mute|none`, `/mute`, `/tmute`, `/dmute`, `/unmute`, `/kick`, `/kickuser`, `/ban`, `/tban`, `/dban`, and `/unban`. Target by reply, `@username`, or numeric user ID; temporary durations use `15m`, `2h`, or `1d`.\n• `/flood on|off|status`, `/floodlimit <count> <seconds>`, `/floodwait <2-60>`, `/floodaction delete|warn|mute|ban`; flood protection is opt-in, default threshold 6 messages in 8 seconds.\n• `/abusefilter on|off`, `/abuseaction warn|ban|kick|mute|delete`, `/addabuselist <word or phrase>` (or reply to text with `/addabuselist`), `/setabuseword <phrase>`, `/delabuseword <phrase>`, `/abusewords [clear]`. The `/settings` buttons also manage the list. Upload UTF-8 `.txt` here with caption `/abusewords append` or `/abusewords replace`.\n• `/lock media|vn|stickers|gif|photos|videos|audio|documents|text|links|forwards|polls|contacts|locations|all`; `/unlock <type>` or `/unlock all`.\n• `/filter <keyword> <response>`; reply to text or media with `/filter <keyword>` to save its response; `/filters`, `/stop <trigger>`, `/removeallfilters`. Notes: admins use `/note <name> <text>` or reply-to-media with `/note <name>`; retrieve with `/get <name>`, list with `/notes`, remove with `/clear <name>`.\n• Blocklist: `/addblacklist <phrase>`, `/rmblacklist <phrase>`, `/unblacklist <phrase>`, `/blocklist`, `/blacklistaction delete|warn|mute|kick|ban`. Trusted exceptions: `/approve`, `/unapprove`, `/approved`. Reports: `/report <reason>` (optionally reply) or `@admin <reason>` notifies group admins; admins use `/reports` and `/reportdone <id>`.\n• `/adminlist`, `/promote`, `/demote`, `/exportsettings`; upload JSON with caption `/importsettings`. Command/log controls: `/disable`, `/enable`, `/disabled`, `/logcategories`, `/logcategory`, `/setlog`.\n• `/tagall`, `/tagadmins`, `/tagactive` mention members in controlled batches. `/setwelcome`, `/welcome`, `/previewwelcome`, `/setwelcomemedia`, `/delwelcomemedia`, `/welcomebutton`, `/delwelcomebutton`, `/resetwelcome` manage welcome messages, media, and buttons. `/setgoodbye`, `/goodbye` manage leave messages.\n\nGulabo needs to be promoted to a Telegram group admin with Delete Messages, Ban Users, and Restrict Members rights for the moderation actions you enable.",
+                "**Group Management** _(group administrators)_\n\n• `/settings` opens the group control panel. `/admins` or `/adminlist` lists group admins. Use `/id` or `/info` for group/member details; reply to a message with `/pin`, or use `/unpin`.\n• `/rules` displays rules; admins use `/setrules <text>` and `/dlrules`. `/setslowmode <1-300|off>` sets per-member posting intervals.\n• `/groupchat on|off` controls Gulabo’s group conversation; `/chatrate 0-100` sets the chance (default 35%) for selective unsolicited replies after about 8–14 group messages. Only unique, substantive messages are considered; direct mentions/replies remain immediate.\n• `/games on|off`, `/numbergame on|off|now|status`, `/numbergame interval <minutes>`, `/wordgame on|off|status` control group games. Start Word Seek with `/new`; guess by posting a 5-letter word in CAPITALS. Use `/g <number>` for Number Vault.\n• `/purge <1-100>` (or reply to the first message with `/purge <count>`) and `/del` or `/dl` (reply to one message) delete messages.\n• `/warn` (its warning has an admin Unwarn button), `/warns`, `/warnings`, `/warnhistory`, `/dwarn`, `/resetwarns`, `/warnlimit 1-20`, `/warnaction ban|kick|mute|none`, `/mute`, `/tmute`, `/dmute`, `/unmute`, `/kick`, `/kickuser`, `/ban`, `/tban`, `/dban`, and `/unban`. Target by reply, `@username`, or numeric user ID; temporary durations use `15m`, `2h`, or `1d`.\n• `/flood on|off|status`, `/floodlimit <count> <seconds>`, `/floodwait <2-60>`, `/floodaction delete|warn|mute|ban`; flood protection is opt-in, default threshold 6 messages in 8 seconds.\n• `/abusefilter on|off`, `/abuseaction warn|ban|kick|mute|delete`, `/addabuselist <word or phrase>` (or reply to text with `/addabuselist`), `/setabuseword <phrase>`, `/delabuseword <phrase>`, `/abusewords [clear]`. The `/settings` buttons also manage the list. Upload UTF-8 `.txt` here with caption `/abusewords append` or `/abusewords replace`.\n• `/lock media|vn|stickers|gif|photos|videos|audio|documents|text|links|forwards|polls|contacts|locations|all`; `/unlock <type>` or `/unlock all`.\n• `/filter <keyword> <response>`; reply to text or media with `/filter <keyword>` to save its response; `/filters`, `/stop <trigger>`, `/removeallfilters`. Notes: admins use `/note <name> <text>` or reply-to-media with `/note <name>`; retrieve with `/get <name>`, list with `/notes`, remove with `/clear <name>`.\n• Blocklist: `/addblacklist <phrase>`, `/rmblacklist <phrase>`, `/unblacklist <phrase>`, `/blocklist`, `/blacklistaction delete|warn|mute|kick|ban`. Trusted exceptions: `/approve`, `/unapprove`, `/approved`. Reports: `/report <reason>` (optionally reply) or `@admin <reason>` notifies group admins; admins use `/reports` and `/reportdone <id>`.\n• `/adminlist`, `/promote`, `/demote`, `/exportsettings`; upload JSON with caption `/importsettings`. Command/log controls: `/disable`, `/enable`, `/disabled`, `/logcategories`, `/logcategory`, `/setlog`.\n• `/tagall`, `/tagadmins`, `/tagactive` mention members in controlled batches. `/setwelcome`, `/welcome`, `/previewwelcome`, `/setwelcomemedia`, `/delwelcomemedia`, `/welcomebutton`, `/delwelcomebutton`, `/resetwelcome` manage welcome messages, media, and buttons. `/setgoodbye`, `/goodbye` manage leave messages.\n\nGulabo needs to be promoted to a Telegram group admin with Delete Messages, Ban Users, and Restrict Members rights for the moderation actions you enable.",
                 reply_markup=BACK_BTN
             )
         await cq.answer()
@@ -2394,7 +2422,7 @@ async def owner_panel_text_input(_, msg: Message):
         return await msg.reply("Use the broadcast panel buttons to continue, or send /cancel to close the draft.")
 
 
-# Commands are available in DMs; conversational AI is intentionally group-only.
+# Commands remain available in DMs; ordinary private text also gets contextual AI replies.
 ALL_CMDS = [
     "start","admin","help","img","credit","credits","wallet","wallets","daily","work",
     "crime","rob","pay","protect","ship","roll","trivia","kiss","slap","setslap","hug",
@@ -2404,6 +2432,50 @@ ALL_CMDS = [
     "tagall","tagadmins","tagactive",
     "groupchat","chatrate","admins","games","numbergame","wordgame","new","g","guess","gameleaderboard"
 ]
+
+@app.on_message(filters.private & filters.text, group=3)
+async def private_conversation_handler(_, msg: Message):
+    """Handle ordinary DM text after command and owner-panel handlers have had priority."""
+    if not msg.from_user or msg.from_user.is_bot or not msg.text:
+        return
+    text = msg.text.strip()
+    if not text or text.startswith("/"):
+        return
+    user_id = msg.from_user.id
+    # Do not consume messages intended for an active owner/admin workflow.
+    if is_owner(user_id) and (
+        user_id in OWNER_PANEL_INPUT
+        or user_id in OWNER_BROADCAST_MODE
+        or user_id in OWNER_LINK_EDIT
+        or user_id in OWNER_MEDIA_EDIT
+    ):
+        return
+    try:
+        if await is_banned(user_id):
+            return
+        await ensure_user(user_id, msg.from_user.username, msg.from_user.first_name)
+        await msg.reply_chat_action(enums.ChatAction.TYPING)
+        reply = await gulabo_private_reply(
+            user_id,
+            msg.from_user.first_name or msg.from_user.username or "User",
+            text,
+        )
+        for chunk in split_telegram_text(reply, 3600):
+            if chunk:
+                try:
+                    await msg.reply(
+                        format_ai_reply_html(chunk, include_header=False),
+                        parse_mode=enums.ParseMode.HTML,
+                    )
+                except Exception:
+                    await msg.reply(chunk, parse_mode=enums.ParseMode.DISABLED)
+    except Exception:
+        logger.exception("Private conversation handler failed for user %s", user_id)
+        try:
+            await msg.reply("I couldn't process that message just now. Please try again.")
+        except Exception:
+            pass
+
 
 # ─── VOICE DECODER ────────────────────────────────────────────────
 @app.on_message(filters.voice)
@@ -3597,7 +3669,7 @@ async def cmd_chatrate(_, msg: Message):
     if len(msg.command) < 2:
         current = round(float(settings["group_ai_chance"]) * 100)
         return await msg.reply(
-            f"Current unsolicited-reply chance: {current}% after about 40–50 group messages, on unique substantive messages only. Direct mentions/replies remain immediate. Use `/chatrate 0-100`."
+            f"Current unsolicited-reply chance: {current}% after about 8–14 group messages, on unique substantive messages only. Direct mentions/replies remain immediate. Use `/chatrate 0-100`."
         )
     try:
         percent = float(msg.command[1])
@@ -3612,7 +3684,7 @@ async def cmd_chatrate(_, msg: Message):
         )
         await db.commit()
     await msg.reply(
-        f"Unsolicited-reply chance is now {percent:g}% for unique substantive messages after about 40–50 group messages. Direct mentions and replies to Gulabo still trigger immediately while `/groupchat` is on."
+        f"Unsolicited-reply chance is now {percent:g}% for unique substantive messages after about 8–14 group messages. Direct mentions and replies to Gulabo still trigger immediately while `/groupchat` is on."
     )
 
 async def group_words(chat_id: int):
@@ -4836,7 +4908,7 @@ async def maybe_reply_in_group(msg: Message, settings, previous_group_activity):
                 delivered = True
         if not direct and delivered:
             GROUP_AUTO_REPLY_COUNTS[chat_id] = 0
-            GROUP_AUTO_REPLY_THRESHOLDS[chat_id] = random.randint(40, 50)
+            GROUP_AUTO_REPLY_THRESHOLDS[chat_id] = random.randint(8, 14)
     except Exception as exc:
         logger.exception("Group AI Telegram delivery failed for chat %s (%s)", chat_id, type(exc).__name__)
 
