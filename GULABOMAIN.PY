@@ -91,8 +91,13 @@ OWNER_ID = resolve_owner_id(OWNER_ID)
 #   ▲▲▲  SECRETS SOURCE CODE MEIN MAT RAKHEIN  ▲▲▲
 # ══════════════════════════════════════════════════════════════════
 
-DB_PATH = os.getenv("DB_PATH") or str(Path(__file__).resolve().parent / "data" / "gulabo.db")
-Path(DB_PATH).expanduser().resolve().parent.mkdir(parents=True, exist_ok=True)
+_PROJECT_DIR = Path(__file__).resolve().parent
+_configured_db_path = os.getenv("DB_PATH", "").strip()
+_db_path = Path(_configured_db_path).expanduser() if _configured_db_path else (_PROJECT_DIR / "data" / "gulabo.db")
+if not _db_path.is_absolute():
+    _db_path = _PROJECT_DIR / _db_path
+DB_PATH = str(_db_path.resolve())
+Path(DB_PATH).parent.mkdir(parents=True, exist_ok=True)
 ASSET_DIR = Path(__file__).resolve().parent / "assets"
 NUMBER_CARD_PATH = ASSET_DIR / "number_challenge.png"
 START_TIME = time.time()
@@ -536,6 +541,11 @@ async def init_db():
             CREATE INDEX IF NOT EXISTS idx_group_games_active ON group_games(active, expires_at);
             CREATE INDEX IF NOT EXISTS idx_users_username ON users(username);
         """)
+        # Fail immediately if the core schema was not created in this database.
+        async with db.execute("SELECT 1 FROM sqlite_master WHERE type='table' AND name='groups'") as cur:
+            if await cur.fetchone() is None:
+                raise RuntimeError(f"Database initialization did not create the groups table: {DB_PATH}")
+
         # Backward-compatible schema upgrades for existing databases.
         user_cols = {r[1] for r in await (await db.execute("PRAGMA table_info(users)")).fetchall()}
         for name, definition in {"credits": "INTEGER DEFAULT 30", "coins": "INTEGER DEFAULT 0"}.items():
@@ -5032,7 +5042,10 @@ async def main():
         logger.critical("Configuration incomplete; set these values in .env or host Secrets: %s", ", ".join(missing_config))
         raise SystemExit(1)
     await init_db()
-    await init_extra_db(DB_PATH)
+    extra_db_initializer = globals().get("init_extra_db")
+    if not callable(extra_db_initializer):
+        raise RuntimeError("Gulabo extension database initializer was not registered")
+    await extra_db_initializer(DB_PATH)
     print("=" * 55)
     print("  Gulabo — Starting up...")
     print(f"  DB      : {DB_PATH}")
