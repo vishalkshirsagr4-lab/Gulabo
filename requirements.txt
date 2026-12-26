@@ -1,0 +1,6 @@
+pyrogram==2.0.106
+aiohttp
+aiosqlite
+tgcrypto
+python-dotenv
+imageio-ffmpeg>=0.5.1
