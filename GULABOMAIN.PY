@@ -3640,6 +3640,37 @@ async def cmd_gameleaderboard(_, msg: Message):
     await msg.reply(stylize_output("🏆 Group Game Leaderboard\n\n" + "\n".join(lines)), parse_mode=enums.ParseMode.DISABLED)
 
 
+@app.on_message(filters.command("ask") & filters.group)
+async def cmd_group_ask(_, msg: Message):
+    """Explicit group AI entry point; bypasses the unsolicited-reply sampling logic."""
+    if not msg.from_user or msg.from_user.is_bot:
+        return
+    parts = (msg.text or "").split(maxsplit=1)
+    prompt = parts[1].strip() if len(parts) > 1 else ""
+    if not prompt:
+        return await msg.reply("Ask me something like: /ask explain this in simple words")
+    settings = await group_settings(msg.chat.id)
+    if not settings["group_ai_enabled"]:
+        return await msg.reply("Group AI is currently OFF. A group admin can enable it with /groupchat on.")
+    try:
+        await msg.reply_chat_action(enums.ChatAction.TYPING)
+        reply = await gulabo_group_reply(msg.chat.id, display_name(msg.from_user), prompt)
+        chunks = split_telegram_text(reply, 3600)
+        for index, chunk in enumerate(chunks):
+            if not chunk:
+                continue
+            try:
+                await msg.reply(
+                    format_ai_reply_html(chunk, include_header=(index == 0)),
+                    parse_mode=enums.ParseMode.HTML,
+                )
+            except Exception:
+                await msg.reply(chunk, parse_mode=enums.ParseMode.DISABLED)
+    except Exception:
+        logger.exception("Explicit group AI request failed in chat %s", msg.chat.id)
+        await msg.reply("I couldn't complete that reply just now. Please try again.")
+
+
 @app.on_message(filters.command("groupchat") & filters.group)
 async def cmd_groupchat(_, msg: Message):
     if not msg.from_user or not await is_admin(msg.chat.id, msg.from_user.id):
