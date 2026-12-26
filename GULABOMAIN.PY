@@ -340,25 +340,112 @@ OWNER_PANEL_INPUT = {}
 OWNER_BAN_CONFIRM = {}
 
 
-async def gulabo_group_reply(chat_id: int, speaker: str, user_text: str) -> str:
-    """Generate contextual replies serially without blocking new group context writes."""
+async def remember_group_message(chat_id: int, user_id: int, speaker: str, content: str, role: str = "user"):
+    """Persist a bounded rolling group transcript so context survives restarts."""
+    clean = re.sub(r"\s+", " ", str(content or "")).strip()[:1500]
+    if not clean:
+        return
+    async with aiosqlite.connect(DB_PATH) as db:
+        await db.execute(
+            "INSERT INTO group_conversation_memory(chat_id,user_id,speaker,role,content) VALUES (?,?,?,?,?)",
+            (chat_id, user_id, speaker[:100], role, clean),
+        )
+        await db.execute(
+            "DELETE FROM group_conversation_memory WHERE chat_id=? AND id NOT IN "
+            "(SELECT id FROM group_conversation_memory WHERE chat_id=? ORDER BY id DESC LIMIT 100)",
+            (chat_id, chat_id),
+        )
+        await db.execute("DELETE FROM group_conversation_memory WHERE ts < datetime('now','-30 days')")
+        await db.commit()
+
+
+async def remember_user_facts(user_id: int, chat_id: int, text: str):
+    """Remember only clear first-person facts/preferences explicitly shared by the member."""
+    raw = re.sub(r"\s+", " ", str(text or "")).strip()
+    if not raw or len(raw) > 1200:
+        return
+    patterns = (
+        r"\bmy name is ([^.!?,]{2,60})",
+        r"\bi(?:'m| am) from ([^.!?,]{2,60})",
+        r"\bi study ([^.!?,]{2,80})",
+        r"\bi(?:'m| am) studying ([^.!?,]{2,80})",
+        r"\bi work (?:as|at) ([^.!?,]{2,80})",
+        r"\bmy favourite (?:language|food|colour|color|game|sport|subject) is ([^.!?,]{2,60})",
+        r"\bmy favorite (?:language|food|color|game|sport|subject) is ([^.!?,]{2,60})",
+        r"\bi like ([^.!?,]{2,80})",
+        r"\bi love ([^.!?,]{2,80})",
+    )
+    found = []
+    for pattern in patterns:
+        match = re.search(pattern, raw, flags=re.IGNORECASE)
+        if match:
+            fact = re.sub(r"\s+", " ", match.group(0)).strip(" .,!?:;")
+            if len(fact) >= 5:
+                found.append(fact[:160])
+    if not found:
+        return
+    async with aiosqlite.connect(DB_PATH) as db:
+        for fact in found:
+            await db.execute(
+                "INSERT INTO user_conversation_facts(user_id,fact,source_chat_id,updated_at) "
+                "VALUES (?,?,?,datetime('now')) ON CONFLICT(user_id,fact) DO UPDATE SET "
+                "source_chat_id=excluded.source_chat_id, updated_at=datetime('now')",
+                (user_id, fact, chat_id),
+            )
+        await db.execute(
+            "DELETE FROM user_conversation_facts WHERE user_id=? AND fact NOT IN "
+            "(SELECT fact FROM user_conversation_facts WHERE user_id=? ORDER BY updated_at DESC LIMIT 20)",
+            (user_id, user_id),
+        )
+        await db.commit()
+
+
+async def load_group_memory(chat_id: int, user_id: int):
+    async with aiosqlite.connect(DB_PATH) as db:
+        db.row_factory = aiosqlite.Row
+        async with db.execute(
+            "SELECT speaker,role,content FROM group_conversation_memory WHERE chat_id=? ORDER BY id DESC LIMIT 18",
+            (chat_id,),
+        ) as cur:
+            messages = [dict(row) for row in await cur.fetchall()]
+        async with db.execute(
+            "SELECT fact FROM user_conversation_facts WHERE user_id=? ORDER BY updated_at DESC LIMIT 12",
+            (user_id,),
+        ) as cur:
+            facts = [row[0] for row in await cur.fetchall()]
+    messages.reverse()
+    return messages, facts
+
+
+async def gulabo_group_reply(chat_id: int, speaker: str, user_text: str, user_id: int = None) -> str:
+    """Generate a natural group reply using persistent recent chat and member-specific facts."""
     async with GROUP_AI_LOCKS[chat_id]:
+        persisted, facts = await load_group_memory(chat_id, user_id) if user_id else ([], [])
         async with GROUP_CONTEXT_LOCKS[chat_id]:
             history = GROUP_CONTEXT[chat_id]
             latest = f"{speaker}: {user_text[:1500]}"
             if not history or history[-1].get("role") != "user" or history[-1].get("content") != latest:
                 history.append({"role": "user", "content": latest})
-            context_snapshot = list(history)[-12:]
+            context_snapshot = [
+                {"role": row["role"], "content": f"{row['speaker']}: {row['content']}" if row["role"] == "user" else row["content"]}
+                for row in persisted
+            ] if persisted else list(history)[-12:]
+            latest_content = f"{speaker}: {user_text[:1500]}"
+            if not context_snapshot or context_snapshot[-1].get("content") != latest_content:
+                context_snapshot.append({"role": "user", "content": latest_content})
+            context_snapshot = context_snapshot[-18:]
             recent = list(AI_RECENT_ANSWERS[chat_id])
 
         style = random.choice([
-            "Answer directly and naturally.",
-            "Use a conversational observation and, if useful, one short follow-up question.",
-            "Keep it casual and friendly; do not tease unless a sigma-style roast was explicitly requested.",
-            "Be warm and specific; avoid stock openings.",
-            "Give a concise, thoughtful response.",
+            "Sound like a familiar, attentive group member. Reply naturally and briefly.",
+            "Match the speaker's language and energy. Avoid scripted chatbot phrases.",
+            "Use the ongoing conversation; recognise familiar members without repeatedly saying their names.",
+            "Be casual and specific. Do not force a follow-up question.",
         ])
         system = GROUP_CHAT_SYSTEM + "\n" + style
+        system += "\nUse the group transcript to understand who said what. Never attribute one member's facts to another."
+        if facts:
+            system += "\nUseful facts this member has explicitly shared before: " + "; ".join(facts)
         if recent:
             system += "\nAvoid repeating these recent Gulabo replies: " + " | ".join(recent[-4:])
         try:
@@ -368,10 +455,11 @@ async def gulabo_group_reply(chat_id: int, speaker: str, user_text: str) -> str:
             async with GROUP_CONTEXT_LOCKS[chat_id]:
                 AI_RECENT_ANSWERS[chat_id].append(reply[:500])
                 GROUP_CONTEXT[chat_id].append({"role": "assistant", "content": reply[:4000]})
+            await remember_group_message(chat_id, None, "Gulabo", reply, role="assistant")
             return reply
         except Exception as exc:
             logger.warning("Group AI failed for chat %s (%s)", chat_id, type(exc).__name__)
-            return "Abhi mera reply generate nahi ho pa raha—thodi der baad phir try karna. Main yahin hoon."
+            return "Abhi mera reply generate nahi ho pa raha—thodi der baad phir try karna."
 
 
 async def gulabo_private_reply(user_id: int, speaker: str, user_text: str) -> str:
@@ -470,6 +558,24 @@ async def init_db():
                 warnings    INTEGER DEFAULT 0,
                 joined_at   TEXT DEFAULT (datetime('now'))
             );
+            CREATE TABLE IF NOT EXISTS group_conversation_memory (
+                id INTEGER PRIMARY KEY AUTOINCREMENT,
+                chat_id INTEGER NOT NULL,
+                user_id INTEGER,
+                speaker TEXT NOT NULL,
+                role TEXT NOT NULL DEFAULT 'user',
+                content TEXT NOT NULL,
+                ts TEXT DEFAULT (datetime('now'))
+            );
+            CREATE INDEX IF NOT EXISTS idx_group_memory_chat_time ON group_conversation_memory(chat_id, id);
+            CREATE TABLE IF NOT EXISTS user_conversation_facts (
+                user_id INTEGER NOT NULL,
+                fact TEXT NOT NULL,
+                source_chat_id INTEGER,
+                updated_at TEXT DEFAULT (datetime('now')),
+                PRIMARY KEY(user_id, fact)
+            );
+            CREATE INDEX IF NOT EXISTS idx_user_facts_user ON user_conversation_facts(user_id);
             CREATE TABLE IF NOT EXISTS groups (
                 chat_id         INTEGER PRIMARY KEY,
                 welcome_enabled INTEGER DEFAULT 1,
@@ -3654,7 +3760,7 @@ async def cmd_group_ask(_, msg: Message):
         return await msg.reply("Group AI is currently OFF. A group admin can enable it with /groupchat on.")
     try:
         await msg.reply_chat_action(enums.ChatAction.TYPING)
-        reply = await gulabo_group_reply(msg.chat.id, display_name(msg.from_user), prompt)
+        reply = await gulabo_group_reply(msg.chat.id, display_name(msg.from_user), prompt, msg.from_user.id)
         chunks = split_telegram_text(reply, 3600)
         for index, chunk in enumerate(chunks):
             if not chunk:
@@ -4902,7 +5008,9 @@ async def maybe_reply_in_group(msg: Message, settings, previous_group_activity):
         and BOT_USER_ID
         and msg.reply_to_message.from_user.id == BOT_USER_ID
     )
-    direct = mentioned or called_by_name or replied_to_bot
+    normalized_greeting = " ".join(re.sub(r"[^\w\s]", " ", msg.text.casefold()).split())
+    is_greeting = normalized_greeting in LOW_EFFORT_GREETINGS
+    direct = mentioned or called_by_name or replied_to_bot or is_greeting
     GROUP_AUTO_REPLY_COUNTS[chat_id] += 1
     unique_substantive = is_unique_substantive_group_message(chat_id, msg.text)
 
@@ -4924,7 +5032,7 @@ async def maybe_reply_in_group(msg: Message, settings, previous_group_activity):
             await msg.reply(format_ai_reply_html(identity_reply), parse_mode=enums.ParseMode.HTML)
             return
         await msg.reply_chat_action(enums.ChatAction.TYPING)
-        reply = await gulabo_group_reply(chat_id, display_name(msg.from_user), msg.text)
+        reply = await gulabo_group_reply(chat_id, display_name(msg.from_user), msg.text, msg.from_user.id)
         chunks = split_telegram_text(reply, 3600)
         delivered = False
         for index, chunk in enumerate(chunks):
@@ -4998,6 +5106,10 @@ async def group_msg(_, msg: Message):
         async with aiosqlite.connect(DB_PATH) as db:
             await db.execute("INSERT OR IGNORE INTO groups (chat_id) VALUES (?)", (chat_id,))
             await db.commit()
+
+        if text and not text.lstrip().startswith("/"):
+            await remember_group_message(chat_id, msg.from_user.id, display_name(msg.from_user), text)
+            await remember_user_facts(msg.from_user.id, chat_id, text)
 
         if text and not text.lstrip().startswith("/") and re.search(r"(?<![\w])@admin(?![\w])", text, flags=re.IGNORECASE):
             report_fn = globals().get("submit_group_report")
