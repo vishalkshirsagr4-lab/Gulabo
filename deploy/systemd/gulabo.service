@@ -1,0 +1,27 @@
+[Unit]
+Description=Gulabo Telegram Community Bot
+Wants=network-online.target
+After=network-online.target
+
+[Service]
+Type=simple
+User=gulabo
+Group=gulabo
+WorkingDirectory=/opt/gulabo
+EnvironmentFile=/etc/gulabo/gulabo.env
+Environment=PYTHONUNBUFFERED=1
+Environment=PYTHONDONTWRITEBYTECODE=1
+ExecStart=/opt/gulabo/.venv/bin/python /opt/gulabo/GULABOMAIN.PY
+Restart=always
+RestartSec=5
+TimeoutStopSec=30
+KillSignal=SIGINT
+
+NoNewPrivileges=true
+PrivateTmp=true
+ProtectSystem=strict
+ProtectHome=true
+ReadWritePaths=/opt/gulabo/data
+
+[Install]
+WantedBy=multi-user.target
