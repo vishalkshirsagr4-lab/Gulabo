@@ -1011,8 +1011,9 @@ def owner_user_tools_keyboard() -> InlineKeyboardMarkup:
     ])
 
 # ─── PYROGRAM CLIENT ─────────────────────────────────────────────
+# Keep Pyrogram's session database beside the bot's persistent SQLite database.
 app = Client(
-    "gulabo_bot",
+    str(Path(DB_PATH).expanduser().resolve().parent / "gulabo_bot"),
     api_id=API_ID,
     api_hash=API_HASH,
     bot_token=BOT_TOKEN,
