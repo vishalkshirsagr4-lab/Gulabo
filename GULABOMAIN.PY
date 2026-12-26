@@ -53,16 +53,18 @@ from pyrogram.errors import FloodWait, ChatAdminRequired, UserAdminInvalid
 # ══════════════════════════════════════════════════════════════════
 
 # STEP 1 ➜ API_ID (number from https://my.telegram.org)
-API_ID = int(os.getenv("API_ID", "30282359") or 30282359)
-API_HASH = os.getenv("API_HASH", "e46d4e132647039238d5d20b5ab35907")
-BOT_TOKEN = os.getenv("BOT_TOKEN", "9079077080:AAGL_gD5D3VUAIkIMilHVU7MUikh-lppmSw")
-POLLINATIONS_API_KEY = os.getenv("POLLINATIONS_API_KEY", "sk_PsZwqweGEh4g6cE7S1PWCbCDNleYBQyH")
+# Credentials must be supplied through environment variables or the host's secret store.
+# Never put live tokens or API keys in source control.
+API_ID = int(os.getenv("API_ID", "0") or 0)
+API_HASH = os.getenv("API_HASH", "").strip()
+BOT_TOKEN = os.getenv("BOT_TOKEN", "").strip()
+POLLINATIONS_API_KEY = os.getenv("POLLINATIONS_API_KEY", "").strip()
 POLLINATIONS_CHAT_MODEL = os.getenv("POLLINATIONS_CHAT_MODEL") or "openai/gpt-5.4-nano"
 POLLINATIONS_TRANSCRIPTION_MODEL = os.getenv("POLLINATIONS_TRANSCRIPTION_MODEL") or "openai/whisper-large-v3"
 
 # STEP 5 ➜ OWNER_ID (apni numeric Telegram USER ID; sirf isi ek jagah set karein)
 # Example: OWNER_ID = 123456789  (bot ka ID ya group ID nahi)
-OWNER_ID = os.getenv("OWNER_ID", "8611556629")
+OWNER_ID = os.getenv("OWNER_ID", "")
 
 # Optional logging level: DEBUG, INFO, WARNING, ERROR
 LOG_LEVEL = "INFO"
@@ -89,7 +91,8 @@ OWNER_ID = resolve_owner_id(OWNER_ID)
 #   ▲▲▲  SECRETS SOURCE CODE MEIN MAT RAKHEIN  ▲▲▲
 # ══════════════════════════════════════════════════════════════════
 
-DB_PATH    = "gulabo.db"
+DB_PATH = os.getenv("DB_PATH") or str(Path(__file__).resolve().parent / "data" / "gulabo.db")
+Path(DB_PATH).expanduser().resolve().parent.mkdir(parents=True, exist_ok=True)
 ASSET_DIR = Path(__file__).resolve().parent / "assets"
 NUMBER_CARD_PATH = ASSET_DIR / "number_challenge.png"
 START_TIME = time.time()
@@ -1007,9 +1010,26 @@ def owner_user_tools_keyboard() -> InlineKeyboardMarkup:
         [InlineKeyboardButton(ff("Back to admin panel"), callback_data="owner:home")],
     ])
 
+# Validate credentials before constructing the Pyrogram client so missing
+# environment variables produce a clear startup error instead of a library traceback.
+_MISSING_CONFIG = [
+    name for name, value in (
+        ("API_ID", API_ID),
+        ("API_HASH", API_HASH),
+        ("BOT_TOKEN", BOT_TOKEN),
+        ("POLLINATIONS_API_KEY", POLLINATIONS_API_KEY),
+    ) if not value
+]
+if _MISSING_CONFIG:
+    raise SystemExit(
+        "Missing required configuration: " + ", ".join(_MISSING_CONFIG)
+        + ". Set these values in the environment or the host secret store."
+    )
+
 # ─── PYROGRAM CLIENT ─────────────────────────────────────────────
+# Keep Pyrogram's session database beside the bot's persistent SQLite database.
 app = Client(
-    "gulabo_bot",
+    str(Path(DB_PATH).expanduser().resolve().parent / "gulabo_bot"),
     api_id=API_ID,
     api_hash=API_HASH,
     bot_token=BOT_TOKEN,
