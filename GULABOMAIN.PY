@@ -1697,7 +1697,7 @@ async def edit_callback_message(cq: CallbackQuery, text: str, **kwargs):
 
 # /start
 @app.on_message(filters.command("start") & filters.private)
-async def cmd_start(_, msg: Message):
+async def start_command(_, msg: Message):
     try:
         await ensure_user(
             msg.from_user.id,
