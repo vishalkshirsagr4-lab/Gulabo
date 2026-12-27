@@ -41,6 +41,8 @@ from pyrogram.types import (
     Message, InlineKeyboardMarkup, InlineKeyboardButton, CallbackQuery, ChatPermissions, MessageEntity
 )
 from pyrogram.errors import FloodWait, ChatAdminRequired, UserAdminInvalid
+import welcome_ui
+from welcome_config import WELCOME_ANIMATION_URL
 
 # ══════════════════════════════════════════════════════════════════
 #   ██████╗ ██████╗ ███████╗██████╗ ███████╗███╗   ██╗████████╗
@@ -1019,41 +1021,10 @@ async def get_anime_gif(action: str) -> str | None:
 
 # ─── KEYBOARDS ───────────────────────────────────────────────────
 def start_keyboard(bot_username: str, admin_access: bool = False) -> InlineKeyboardMarkup:
-    help_link = BOT_PUBLIC_LINKS.get("help_url", "")
-    support_link = BOT_PUBLIC_LINKS.get("support_url", "")
-    rows = [
-        [InlineKeyboardButton("➕ Add Gulabo to a Group", url=f"https://t.me/{bot_username}?startgroup=true")],
-        [InlineKeyboardButton("🌷 About Gulabo", callback_data="about_me"),
-         InlineKeyboardButton("📖 Help & Commands", url=help_link) if help_link else InlineKeyboardButton("📖 Help & Commands", callback_data="help")],
-        [InlineKeyboardButton("⚙️ Settings", callback_data="settings"),
-         InlineKeyboardButton("💬 Support", url=support_link) if support_link else InlineKeyboardButton("💬 Support", callback_data="support")],
-    ]
-    public_links = []
-    if BOT_PUBLIC_LINKS.get("updates_url"):
-        public_links.append(InlineKeyboardButton("📣 Updates", url=BOT_PUBLIC_LINKS["updates_url"]))
-    if BOT_PUBLIC_LINKS.get("discussion_url"):
-        public_links.append(InlineKeyboardButton("💬 Discussion", url=BOT_PUBLIC_LINKS["discussion_url"]))
-    if public_links:
-        rows.append(public_links)
-    if admin_access:
-        rows.append([InlineKeyboardButton("👑 Admin Panel", callback_data="owner:home")])
-    return InlineKeyboardMarkup(rows)
-
+    return welcome_ui.main_menu(bot_username, admin_access)
 
 def welcome_text(first_name: str) -> str:
-    safe_name = html.escape(first_name or "there")
-    return (
-        f"🌷 Hey {safe_name}!\\n\\n"
-        "Welcome to <b>Gulabo</b> 🎀\\n"
-        "Your friendly Telegram group companion.\\n\\n"
-        "<blockquote>🛡️ <b>Smart moderation</b> and anti-spam\\n"
-        "💬 Natural AI conversations\\n"
-        "🎮 Games, fun commands and group tools\\n"
-        "⚙️ Helpful settings for group admins</blockquote>\\n\\n"
-        "➕ Add me to your group, grant the permissions I need, and let’s get started! 💗"
-    )
-
-
+    return welcome_ui.welcome_message(first_name)
 def help_keyboard() -> InlineKeyboardMarkup:
     return InlineKeyboardMarkup([
         [InlineKeyboardButton("✨ Other Commands", callback_data="help_others"),
@@ -1737,18 +1708,38 @@ async def cmd_start(_, msg: Message):
             return await msg.reply(ff("You are not allowed to use this bot."))
 
         me = await app.get_me()
-        await send_configured_media_or_text(
-            msg.chat.id,
-            "start_media",
-            welcome_text(msg.from_user.first_name),
-            reply_markup=start_keyboard(me.username, await is_bot_admin(msg.from_user.id)),
-            reply_to_message_id=msg.id,
-            fallback_message=msg,
-        )
+        welcome = welcome_text(msg.from_user.first_name)
+        keyboard = start_keyboard(me.username, await is_bot_admin(msg.from_user.id))
+        if WELCOME_ANIMATION_URL:
+            await app.send_animation(msg.chat.id, WELCOME_ANIMATION_URL, caption=welcome, reply_markup=keyboard, parse_mode=enums.ParseMode.HTML, reply_to_message_id=msg.id)
+        else:
+            await send_configured_media_or_text(msg.chat.id, "start_media", welcome, reply_markup=keyboard, reply_to_message_id=msg.id, fallback_message=msg)
     except Exception:
         logger.exception("Unhandled handler exception")
         await msg.reply("❌ Something went wrong. Please try again.")
 
+
+@app.on_message(filters.sticker, group=5)
+async def collect_sticker_pack(_, msg: Message):
+    try:
+        await welcome_ui.track_sticker(DB_PATH, msg)
+    except Exception:
+        logger.exception("Could not index sticker pack metadata")
+
+@app.on_message(filters.command("stickersearch") & filters.private)
+async def cmd_stickersearch(_, msg: Message):
+    try:
+        query = " ".join(msg.command[1:]).strip()
+        if not query:
+            return await msg.reply("Use <code>/stickersearch keyword</code> to search indexed sticker packs.", parse_mode=enums.ParseMode.HTML)
+        rows = await welcome_ui.search_packs(DB_PATH, query)
+        if not rows:
+            return await msg.reply("No indexed sticker packs matched that search yet. Share a sticker from a public pack with Gulabo first.")
+        lines = ["{}. <a href=\"https://t.me/addstickers/{}\">{}</a> · {} shares".format(i, name, html.escape(title or name), count) for i, (name, title, count) in enumerate(rows, 1)]
+        await msg.reply("🔎 <b>Sticker pack results</b>\n\n" + "\n".join(lines), parse_mode=enums.ParseMode.HTML, disable_web_page_preview=True)
+    except Exception:
+        logger.exception("Sticker pack search failed")
+        await msg.reply("Could not search sticker packs right now. Please try again.")
 
 @app.on_message(filters.command("admin") & filters.private)
 async def cmd_admin(_, msg: Message):
@@ -1786,6 +1777,10 @@ async def on_callback(_, cq: CallbackQuery):
     try:
         d = cq.data
         me = await app.get_me()
+
+        if d and d.startswith("ui:"):
+            await welcome_ui.button_callback(app, cq, DB_PATH, me.username, bool(cq.from_user and await is_bot_admin(cq.from_user.id)))
+            return
 
         if d and d.startswith("unwarn:"):
             if not cq.message or cq.message.chat.type not in (enums.ChatType.GROUP, enums.ChatType.SUPERGROUP):
