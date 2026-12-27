@@ -2589,7 +2589,7 @@ async def acknowledge_command(msg: Message) -> None:
 @app.on_message(
     (filters.private | filters.group)
     & filters.incoming
-    & filters.regex(r"^/[A-Za-z0-9_]+(?:@[A-Za-z0-9_]+)?(?:\\s|$)"),
+    & filters.regex(r"^/[A-Za-z0-9_]+(?:@[A-Za-z0-9_]+)?(?:\s|$)"),
     group=-2,
 )
 async def command_interaction_acknowledgement(_, msg: Message):
