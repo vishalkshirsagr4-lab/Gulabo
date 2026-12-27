@@ -199,7 +199,9 @@ async def button_callback(app, cq: CallbackQuery, db_path: str, bot_username: st
             else:
                 await _show_packs(app, cq, db_path, "collection")
         else:
-            await cq.answer("Unknown menu action.", show_alert=True)
+            await app.edit_message_text(cq.message.chat.id, cq.message.id,
+                "That menu option is no longer available. Please return to Home.",
+                reply_markup=InlineKeyboardMarkup([[InlineKeyboardButton("🏠 Home", callback_data="ui:home")]]))
         return True
     except Exception:
         logger.exception("Welcome UI callback failed: %s", data)
