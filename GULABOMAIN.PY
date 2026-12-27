@@ -2121,6 +2121,18 @@ async def on_callback(_, cq: CallbackQuery):
                 ),
                 parse_mode=enums.ParseMode.HTML,
             )
+        elif d == "updates":
+            target = BOT_PUBLIC_LINKS.get("updates_url", "")
+            text = "📢 <b>Gulabo Updates</b>\n\nOpen the official updates channel below." if target else "📢 <b>Gulabo Updates</b>\n\nThe updates channel has not been configured yet. Please check back later."
+            buttons = [[InlineKeyboardButton("Open Updates", url=target)]] if target else []
+            buttons.append([InlineKeyboardButton("🏠 Main Menu", callback_data="start")])
+            await edit_callback_message(cq, stylize_html_output(text, style=0), reply_markup=InlineKeyboardMarkup(buttons), parse_mode=enums.ParseMode.HTML)
+        elif d == "discussion":
+            target = BOT_PUBLIC_LINKS.get("discussion_url", "")
+            text = "🗣 <b>Gulabo Discussion</b>\n\nJoin the community discussion below." if target else "🗣 <b>Gulabo Discussion</b>\n\nThe discussion group has not been configured yet. Please check back later."
+            buttons = [[InlineKeyboardButton("Join Discussion", url=target)]] if target else []
+            buttons.append([InlineKeyboardButton("🏠 Main Menu", callback_data="start")])
+            await edit_callback_message(cq, stylize_html_output(text, style=0), reply_markup=InlineKeyboardMarkup(buttons), parse_mode=enums.ParseMode.HTML)
         elif d == "support":
             support_text = "💬 <b>Gulabo Support</b>\n\n<blockquote>Use Help &amp; Commands for feature guidance. For group settings, contact a group administrator.</blockquote>"
             await edit_callback_message(cq, stylize_html_output(support_text, style=0), reply_markup=support_keyboard(), parse_mode=enums.ParseMode.HTML)
