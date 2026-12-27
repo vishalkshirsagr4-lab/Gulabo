@@ -1021,7 +1021,7 @@ async def get_anime_gif(action: str) -> str | None:
 
 # ─── KEYBOARDS ───────────────────────────────────────────────────
 def start_keyboard(bot_username: str, admin_access: bool = False) -> InlineKeyboardMarkup:
-    return welcome_ui.main_menu(bot_username, admin_access)
+    return welcome_ui.main_menu(bot_username, admin_access, BOT_PUBLIC_LINKS)
 
 def welcome_text(first_name: str) -> str:
     return welcome_ui.welcome_message(first_name)
@@ -1795,7 +1795,7 @@ async def on_callback(_, cq: CallbackQuery):
         me = await app.get_me()
 
         if d and d.startswith("ui:"):
-            await welcome_ui.button_callback(app, cq, DB_PATH, me.username, bool(cq.from_user and await is_bot_admin(cq.from_user.id)))
+            await welcome_ui.button_callback(app, cq, DB_PATH, me.username, bool(cq.from_user and await is_bot_admin(cq.from_user.id)), BOT_PUBLIC_LINKS)
             return
 
         if d and d.startswith("unwarn:"):
@@ -2557,6 +2557,45 @@ ALL_CMDS = [
     "tagall","tagadmins","tagactive",
     "groupchat","chatrate","admins","games","numbergame","wordgame","new","g","guess","gameleaderboard"
 ]
+
+async def acknowledge_command(msg: Message) -> None:
+    """Give commands a lightweight Telegram-native acknowledgement in DMs and groups."""
+    if not msg or not msg.chat or not msg.from_user or msg.from_user.is_bot:
+        return
+    try:
+        await msg.reply_chat_action(enums.ChatAction.TYPING)
+    except Exception as exc:
+        logger.debug("Command typing indicator unavailable (%s)", type(exc).__name__)
+    try:
+        timeout = aiohttp.ClientTimeout(total=4)
+        payload = {
+            "chat_id": msg.chat.id,
+            "message_id": msg.id,
+            "reaction": [{"type": "emoji", "emoji": "👀"}],
+            "is_big": False,
+        }
+        async with aiohttp.ClientSession(timeout=timeout) as session:
+            async with session.post(
+                f"https://api.telegram.org/bot{BOT_TOKEN}/setMessageReaction",
+                json=payload,
+            ) as response:
+                result = await response.json(content_type=None)
+                if response.status != 200 or not result.get("ok"):
+                    logger.debug("Command reaction unavailable: %s", result.get("description", response.status))
+    except Exception as exc:
+        logger.debug("Command reaction failed (%s)", type(exc).__name__)
+
+
+@app.on_message(
+    (filters.private | filters.group)
+    & filters.incoming
+    & filters.regex(r"^/[A-Za-z0-9_]+(?:@[A-Za-z0-9_]+)?(?:\s|$)"),
+    group=-2,
+)
+async def command_interaction_acknowledgement(_, msg: Message):
+    """Acknowledge every slash command before its command handler runs."""
+    await acknowledge_command(msg)
+
 
 @app.on_message(filters.private & filters.text, group=3)
 async def private_conversation_handler(_, msg: Message):

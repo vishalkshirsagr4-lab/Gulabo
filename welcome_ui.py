@@ -150,13 +150,13 @@ async def _show_packs(app, cq, db_path: str, mode: str):
         disable_web_page_preview=True, parse_mode="html")
 
 
-async def back_to_home(app, cq: CallbackQuery, bot_username: str, is_admin: bool = False):
+async def back_to_home(app, cq: CallbackQuery, bot_username: str, is_admin: bool = False, public_links: dict | None = None):
     await app.edit_message_text(cq.message.chat.id, cq.message.id,
         welcome_message(cq.from_user.first_name if cq.from_user else None),
-        reply_markup=main_menu(bot_username, is_admin), parse_mode="html")
+        reply_markup=main_menu(bot_username, is_admin, public_links), parse_mode="html")
 
 
-async def button_callback(app, cq: CallbackQuery, db_path: str, bot_username: str, is_admin: bool = False) -> bool:
+async def button_callback(app, cq: CallbackQuery, db_path: str, bot_username: str, is_admin: bool = False, public_links: dict | None = None) -> bool:
     data = cq.data or ""
     if not data.startswith("ui:"):
         return False
@@ -164,7 +164,7 @@ async def button_callback(app, cq: CallbackQuery, db_path: str, bot_username: st
         action = data.split(":", 1)[1]
         await cq.answer()
         if action == "home":
-            await back_to_home(app, cq, bot_username, is_admin)
+            await back_to_home(app, cq, bot_username, is_admin, public_links)
         elif action == "features":
             await app.edit_message_text(cq.message.chat.id, cq.message.id,
                 "✨ <b>BOT FEATURES</b>\n\nExplore sticker packs collected from messages shared with Gulabo.",
