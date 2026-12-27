@@ -318,6 +318,9 @@ DM_CONTEXT = defaultdict(lambda: deque(maxlen=20))
 DM_CONTEXT_LOCKS = defaultdict(asyncio.Lock)
 AI_RECENT_ANSWERS = defaultdict(lambda: deque(maxlen=6))
 GROUP_AUTO_REPLY_COUNTS = defaultdict(int)
+GROUP_REACTION_LAST = defaultdict(float)
+GROUP_REACTION_COOLDOWN_SECONDS = 30
+GROUP_REACTION_CHANCE = 0.12
 GROUP_AUTO_REPLY_THRESHOLDS = defaultdict(lambda: random.randint(8, 14))
 GROUP_RECENT_AUTO_REPLY_TEXTS = defaultdict(lambda: deque(maxlen=120))
 LOW_EFFORT_GREETINGS = {
@@ -1019,46 +1022,46 @@ def start_keyboard(bot_username: str, admin_access: bool = False) -> InlineKeybo
     help_link = BOT_PUBLIC_LINKS.get("help_url", "")
     support_link = BOT_PUBLIC_LINKS.get("support_url", "")
     rows = [
-        [InlineKeyboardButton(ff("Add to your chat"), url=f"https://t.me/{bot_username}?startgroup=true")],
-        [InlineKeyboardButton("🌹 " + ff("About Me"), callback_data="about_me"),
-         InlineKeyboardButton("📚 " + ff("Help & Commands"), url=help_link) if help_link else InlineKeyboardButton("📚 " + ff("Help & Commands"), callback_data="help")],
-        [InlineKeyboardButton("⚙️ " + ff("Settings"), callback_data="settings"),
-         InlineKeyboardButton("💬 " + ff("Support"), url=support_link) if support_link else InlineKeyboardButton("💬 " + ff("Support"), callback_data="support")],
+        [InlineKeyboardButton("➕ Add Gulabo to a Group", url=f"https://t.me/{bot_username}?startgroup=true")],
+        [InlineKeyboardButton("🌷 About Gulabo", callback_data="about_me"),
+         InlineKeyboardButton("📖 Help & Commands", url=help_link) if help_link else InlineKeyboardButton("📖 Help & Commands", callback_data="help")],
+        [InlineKeyboardButton("⚙️ Settings", callback_data="settings"),
+         InlineKeyboardButton("💬 Support", url=support_link) if support_link else InlineKeyboardButton("💬 Support", callback_data="support")],
     ]
     public_links = []
     if BOT_PUBLIC_LINKS.get("updates_url"):
-        public_links.append(InlineKeyboardButton("📣 " + ff("Updates"), url=BOT_PUBLIC_LINKS["updates_url"]))
+        public_links.append(InlineKeyboardButton("📣 Updates", url=BOT_PUBLIC_LINKS["updates_url"]))
     if BOT_PUBLIC_LINKS.get("discussion_url"):
-        public_links.append(InlineKeyboardButton("💬 " + ff("Discussion"), url=BOT_PUBLIC_LINKS["discussion_url"]))
+        public_links.append(InlineKeyboardButton("💬 Discussion", url=BOT_PUBLIC_LINKS["discussion_url"]))
     if public_links:
         rows.append(public_links)
     if admin_access:
-        rows.append([InlineKeyboardButton("👑 " + ff("Admin Panel"), callback_data="owner:home")])
+        rows.append([InlineKeyboardButton("👑 Admin Panel", callback_data="owner:home")])
     return InlineKeyboardMarkup(rows)
 
 
 def welcome_text(first_name: str) -> str:
     safe_name = html.escape(first_name or "there")
     return (
-        f"🌷 Hᴇʏ {safe_name}!\n\n"
-        "Wᴇʟᴄᴏᴍᴇ ᴛᴏ <b>Gᴜʟᴀʙᴏ</b> 🎀\n\n"
-        "Yᴏᴜʀ ʟɪᴛᴛʟᴇ ɢʀᴏᴜᴘ ᴄᴏᴍᴘᴀɴɪᴏɴ ɪs ʜᴇʀᴇ! ♡\n\n"
-        "<blockquote>✿ Sᴍᴀʀᴛ <b>Mᴏᴅᴇʀᴀᴛɪᴏɴ</b>\n"
-        "✿ Fᴜɴ <b>Cʜᴀᴛ &amp; Iɴᴛᴇʀᴀᴄᴛɪᴏɴ</b>\n"
-        "✿ Aɴᴛɪ-Sᴘᴀᴍ &amp; <b>Gʀᴏᴜᴘ Pʀᴏᴛᴇᴄᴛɪᴏɴ</b>\n"
-        "✿ <b>Mᴜᴄʜ Mᴏʀᴇ!</b></blockquote>\n\n"
-        "💗 Aᴅᴅ ᴍᴇ ᴛᴏ ʏᴏᴜʀ ɢʀᴏᴜᴘ ᴀɴᴅ ʟᴇᴛ's ɢᴇᴛ sᴛᴀʀᴛᴇᴅ!"
+        f"🌷 Hey {safe_name}!\\n\\n"
+        "Welcome to <b>Gulabo</b> 🎀\\n"
+        "Your friendly Telegram group companion.\\n\\n"
+        "<blockquote>🛡️ <b>Smart moderation</b> and anti-spam\\n"
+        "💬 Natural AI conversations\\n"
+        "🎮 Games, fun commands and group tools\\n"
+        "⚙️ Helpful settings for group admins</blockquote>\\n\\n"
+        "➕ Add me to your group, grant the permissions I need, and let’s get started! 💗"
     )
 
 
 def help_keyboard() -> InlineKeyboardMarkup:
     return InlineKeyboardMarkup([
-        [InlineKeyboardButton(ff("Others"), callback_data="help_others"),
-         InlineKeyboardButton(ff("Economy"), callback_data="help_eco")],
-        [InlineKeyboardButton(ff("Fun"), callback_data="help_fun"),
-         InlineKeyboardButton(ff("Group management"), callback_data="help_mod")],
-        [InlineKeyboardButton(ff("Group games"), callback_data="help_games")],
-        [InlineKeyboardButton(ff("Back"), callback_data="start")],
+        [InlineKeyboardButton("✨ Other Commands", callback_data="help_others"),
+         InlineKeyboardButton("💰 Economy", callback_data="help_eco")],
+        [InlineKeyboardButton("🎉 Fun & Interaction", callback_data="help_fun"),
+         InlineKeyboardButton("🛡️ Group Management", callback_data="help_mod")],
+        [InlineKeyboardButton("🎮 Group Games", callback_data="help_games")],
+        [InlineKeyboardButton("🏠 Main Menu", callback_data="start")],
     ])
 
 BACK_BTN = InlineKeyboardMarkup([[InlineKeyboardButton(ff("Back to help"), callback_data="help")]])
@@ -5035,8 +5038,6 @@ async def maybe_reply_in_group(msg: Message, settings, previous_group_activity):
         if random.random() >= chance:
             return
     try:
-        if mentioned or called_by_name:
-            await react_to_group_message(msg)
         identity_reply = developer_identity_reply(msg.text) if direct else None
         if identity_reply:
             await msg.reply(format_ai_reply_html(identity_reply), parse_mode=enums.ParseMode.HTML)
@@ -5240,6 +5241,17 @@ async def group_msg(_, msg: Message):
             if re.fullmatch(r"[A-Z]{5}", word_guess) and await get_active_game(chat_id, "word"):
                 await submit_word_guess(msg, word_guess)
                 return
+
+        # Add an occasional reaction to ordinary group messages without flooding chats.
+        # Telegram may reject a reaction when the group does not allow that emoji.
+        if text and not text.lstrip().startswith("/") and not filter_matched:
+            now = time.monotonic()
+            if (
+                now - GROUP_REACTION_LAST[chat_id] >= GROUP_REACTION_COOLDOWN_SECONDS
+                and random.random() < GROUP_REACTION_CHANCE
+            ):
+                await react_to_group_message(msg)
+                GROUP_REACTION_LAST[chat_id] = now
 
         if not filter_matched:
             if text and not msg.from_user.is_bot and not text.lstrip().startswith("/"):
