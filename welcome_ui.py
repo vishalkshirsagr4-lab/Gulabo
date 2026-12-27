@@ -4,6 +4,7 @@ from __future__ import annotations
 import html
 import logging
 import os
+from welcome_config import WELCOME_DEVELOPER_URL, WELCOME_SUPPORT_URL, WELCOME_LIBRARY_URL
 from datetime import datetime, timezone
 from urllib.parse import quote
 
@@ -13,10 +14,9 @@ from pyrogram.types import InlineKeyboardMarkup, InlineKeyboardButton, CallbackQ
 logger = logging.getLogger("gulabo.welcome")
 
 # Public links/media are configuration, never embedded in handler code.
-DEVELOPER_URL = os.getenv("WELCOME_DEVELOPER_URL", "").strip()
-SUPPORT_URL = os.getenv("WELCOME_SUPPORT_URL", "").strip()
-LIBRARY_URL = os.getenv("WELCOME_LIBRARY_URL", "").strip()
-ANIMATION_URL = os.getenv("WELCOME_ANIMATION_URL", "").strip()
+DEVELOPER_URL = WELCOME_DEVELOPER_URL
+SUPPORT_URL = WELCOME_SUPPORT_URL
+LIBRARY_URL = WELCOME_LIBRARY_URL
 
 
 def welcome_message(first_name: str | None) -> str:
