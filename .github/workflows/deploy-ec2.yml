@@ -1,0 +1,95 @@
+name: Deploy Gulabo to EC2
+
+on:
+  push:
+    branches:
+      - main
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: gulabo-ec2-production
+  cancel-in-progress: false
+
+jobs:
+  deploy:
+    name: Deploy to EC2
+    runs-on: ubuntu-latest
+    environment: production
+    steps:
+      - name: Validate deployment secrets
+        env:
+          EC2_HOST: ${{ secrets.EC2_HOST }}
+          EC2_USER: ${{ secrets.EC2_USER }}
+          EC2_SSH_KEY: ${{ secrets.EC2_SSH_KEY }}
+          EC2_KNOWN_HOSTS: ${{ secrets.EC2_KNOWN_HOSTS }}
+        run: |
+          set -euo pipefail
+          for name in EC2_HOST EC2_USER EC2_SSH_KEY EC2_KNOWN_HOSTS; do
+            if [ -z "${!name}" ]; then
+              echo "::error::Missing repository/environment secret: $name"
+              exit 1
+            fi
+          done
+
+      - name: Configure SSH
+        env:
+          EC2_SSH_KEY: ${{ secrets.EC2_SSH_KEY }}
+          EC2_KNOWN_HOSTS: ${{ secrets.EC2_KNOWN_HOSTS }}
+        run: |
+          set -euo pipefail
+          install -m 700 -d ~/.ssh
+          printf '%s\n' "$EC2_SSH_KEY" > ~/.ssh/gulabo_deploy
+          chmod 600 ~/.ssh/gulabo_deploy
+          printf '%s\n' "$EC2_KNOWN_HOSTS" > ~/.ssh/known_hosts
+          chmod 600 ~/.ssh/known_hosts
+
+      - name: Deploy latest main on EC2
+        env:
+          EC2_HOST: ${{ secrets.EC2_HOST }}
+          EC2_USER: ${{ secrets.EC2_USER }}
+        run: |
+          set -euo pipefail
+          ssh -i ~/.ssh/gulabo_deploy \
+            -o IdentitiesOnly=yes \
+            -o StrictHostKeyChecking=yes \
+            "$EC2_USER@$EC2_HOST" 'bash -se' <<'REMOTE'
+          set -euo pipefail
+          cd /home/ubuntu/gulabo
+
+          CURRENT_BRANCH="$(git branch --show-current)"
+          if [ "$CURRENT_BRANCH" != "deploy/main" ]; then
+            echo "Expected deploy/main checkout, found: $CURRENT_BRANCH" >&2
+            exit 1
+          fi
+
+          if [ -n "$(git status --porcelain)" ]; then
+            echo "Working tree is not clean; refusing to deploy over local changes." >&2
+            git status --short
+            exit 1
+          fi
+
+          BACKUP_DIR="$HOME/gulabo-backup/auto-deploy-$(date +%Y%m%d-%H%M%S)"
+          mkdir -p "$BACKUP_DIR"
+          if [ -f /home/ubuntu/gulabo/gulabo.db ]; then
+            cp -a /home/ubuntu/gulabo/gulabo.db "$BACKUP_DIR/gulabo.db"
+          fi
+
+          git fetch origin main
+          git pull --ff-only origin main
+
+          if [ -x ./venv/bin/python ]; then
+            ./venv/bin/python -m pip install -r requirements.txt
+            ./venv/bin/python -m py_compile GULABOMAIN.PY gulabo_extra.py welcome_ui.py welcome_config.py
+          else
+            echo "Python virtual environment not found at ./venv" >&2
+            exit 1
+          fi
+
+          sudo systemctl restart gulabo
+          sleep 3
+          sudo systemctl is-active --quiet gulabo
+          echo "Gulabo deployment successful: $(git rev-parse --short HEAD)"
+          REMOTE
