@@ -20,4 +20,4 @@ jobs:
         with:
           python-version: '3.11'
       - name: Compile application modules
-        run: python -m py_compile GULABOMAIN.PY gulabo_extra.py
+        run: python -m py_compile GULABOMAIN.PY gulabo_extra.py welcome_ui.py welcome_config.py
