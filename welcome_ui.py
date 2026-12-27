@@ -31,14 +31,22 @@ def welcome_message(first_name: str | None) -> str:
     )
 
 
-def main_menu(bot_username: str, admin_access: bool = False) -> InlineKeyboardMarkup:
+def main_menu(bot_username: str, admin_access: bool = False, public_links: dict | None = None) -> InlineKeyboardMarkup:
+    """Consistent, fully wired private-chat home menu."""
+    links = public_links or {}
     rows = [
-        [InlineKeyboardButton("➕ Add To Groups", url=f"https://t.me/{bot_username}?startgroup=true"),
-         InlineKeyboardButton("✨ Bot Features", callback_data="ui:features")],
-        [InlineKeyboardButton("👨‍💻 Developer", url=DEVELOPER_URL) if DEVELOPER_URL else InlineKeyboardButton("👨‍💻 Developer", callback_data="ui:developer"),
-         InlineKeyboardButton("💬 Support Channel", url=SUPPORT_URL) if SUPPORT_URL else InlineKeyboardButton("💬 Support Channel", callback_data="ui:support")],
-        [InlineKeyboardButton("📚 Sticker Library", url=LIBRARY_URL) if LIBRARY_URL else InlineKeyboardButton("📚 Sticker Library", callback_data="ui:library")],
+        [InlineKeyboardButton("➕ Add to your chat", url=f"https://t.me/{bot_username}?startgroup=true")],
+        [InlineKeyboardButton("🌹 About me", callback_data="about_me"),
+         InlineKeyboardButton("📖 Help & commands", callback_data="help")],
+        [InlineKeyboardButton("⚙️ Settings", callback_data="settings"),
+         InlineKeyboardButton("💬 Support", callback_data="support")],
+        [InlineKeyboardButton("📢 Updates", url=links["updates_url"]) if links.get("updates_url") else InlineKeyboardButton("📢 Updates", callback_data="updates"),
+         InlineKeyboardButton("🗣 Discussion", url=links["discussion_url"]) if links.get("discussion_url") else InlineKeyboardButton("🗣 Discussion", callback_data="discussion")],
+        [InlineKeyboardButton("✨ Bot Features", callback_data="ui:features"),
+         InlineKeyboardButton("📚 Sticker Library", url=LIBRARY_URL) if LIBRARY_URL else InlineKeyboardButton("📚 Sticker Library", callback_data="ui:library")],
     ]
+    if DEVELOPER_URL:
+        rows.append([InlineKeyboardButton("👨‍💻 Developer", url=DEVELOPER_URL)])
     if admin_access:
         rows.append([InlineKeyboardButton("👑 Admin Panel", callback_data="owner:home")])
     return InlineKeyboardMarkup(rows)
