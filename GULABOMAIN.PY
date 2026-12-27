@@ -1710,10 +1710,26 @@ async def start_command(_, msg: Message):
         me = await app.get_me()
         welcome = welcome_text(msg.from_user.first_name)
         keyboard = start_keyboard(me.username, await is_bot_admin(msg.from_user.id))
-        if WELCOME_ANIMATION_URL:
-            await app.send_animation(msg.chat.id, WELCOME_ANIMATION_URL, caption=welcome, reply_markup=keyboard, parse_mode=enums.ParseMode.HTML, reply_to_message_id=msg.id)
+        configured_start_media = BOT_MEDIA_SETTINGS.get("start_media")
+        if isinstance(configured_start_media, dict) and configured_start_media.get("file_id"):
+            # Owner-uploaded Telegram media always takes priority over optional URL fallback.
+            await send_configured_media_or_text(
+                msg.chat.id, "start_media", welcome,
+                reply_markup=keyboard, reply_to_message_id=msg.id,
+                fallback_message=msg,
+            )
+        elif WELCOME_ANIMATION_URL:
+            await app.send_animation(
+                msg.chat.id, WELCOME_ANIMATION_URL, caption=welcome,
+                reply_markup=keyboard, parse_mode=enums.ParseMode.HTML,
+                reply_to_message_id=msg.id,
+            )
         else:
-            await send_configured_media_or_text(msg.chat.id, "start_media", welcome, reply_markup=keyboard, reply_to_message_id=msg.id, fallback_message=msg)
+            await send_configured_media_or_text(
+                msg.chat.id, "start_media", welcome,
+                reply_markup=keyboard, reply_to_message_id=msg.id,
+                fallback_message=msg,
+            )
     except Exception:
         logger.exception("Unhandled handler exception")
         await msg.reply("❌ Something went wrong. Please try again.")
